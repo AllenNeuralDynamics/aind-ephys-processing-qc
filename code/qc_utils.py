@@ -75,6 +75,7 @@ def load_preprocessed_recording(preprocessed_json_file, session_name, ecephys_fo
         if recording_preprocessed is None:
             try:
                 json_str = json.dumps(json.load(open(preprocessed_json_file)))
+                json_str_remapped = json_str
                 if "ecephys_session" in json_str:
                     json_str_remapped = json_str.replace("ecephys_session", ecephys_folder.name)
                 elif ecephys_folder.name != session_name and session_name in json_str:
