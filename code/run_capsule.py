@@ -277,6 +277,7 @@ def run() -> None:
                 quality_control_fig_folder,
                 relative_to=results_folder,
                 recording_lfp=recording_lfp,
+                recording_preprocessed=recording_preprocessed,
                 processing=processing,
                 visualization_output=visualization_output,
                 channel_labels=channel_labels_by_recording.get(recording_name),
