@@ -441,7 +441,7 @@ def generate_raw_qc(
         "Check out the snippets for abnormal noise or lack of spikes."
     )
     if timeseries_str is not None:
-        raw_metric_description += f"Raw data can also be visualized in {timeseries_str}"
+        raw_metric_description += f" Raw data can also be visualized in {timeseries_str}"
 
     raw_data_metric = QCMetric(
         name=f"Raw data {recording_name_abbrv}",
