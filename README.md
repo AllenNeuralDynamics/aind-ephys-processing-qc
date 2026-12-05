@@ -16,7 +16,7 @@ The following metrics are computed:
 - **Saturation**: how many positive/negative saturation events and trace snippets around them
 - **Event triggers**: average response to selected HARP events (defaults: licks and optogenetics stimulation). This metric needs HARP behavior events.
 - **Unit Yield**: distribution of ISI violation ratios, amplitude cutoff, presence ratio, unit depths, amplitudes, firing rate and their classification (SUA, MUA, noise)
-- **Firing Rate**: distribution of unit firing rates over the session: mean firing rate per unit, plus median and percentile bands across units (to detect seizure-like or drops in activity)
+- **Firing Rate**: population firing rate over the session, normalized by the number of units (to detect seizure-like or drops in activity). An additional figure (`firing_rate_distribution.png`) shows the distribution of unit firing rates over the session (median and percentile bands across units)
 - **Sorting Curation**: metric for interactive curation with *SortingView* in the QC App.
 
 ### Inputs
