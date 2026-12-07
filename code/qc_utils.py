@@ -1312,7 +1312,8 @@ def generate_firing_rate_qc(
     bin_duration_hist_s: float = 1,
 ) -> list[QCMetric]:
     """
-    Generate population firing rate metric: spike count histogram across time per segment.
+    Generate population firing rate metric: spike count histogram across time per segment,
+    normalized by bin duration and number of units (mean firing rate per unit, in Hz).
     """
     metrics = []
     recording_fig_folder = output_qc_path
@@ -1327,6 +1328,7 @@ def generate_firing_rate_qc(
         return metrics
 
     num_segments = sorting_analyzer.get_num_segments()
+    num_units = sorting_analyzer.get_num_units()
     fig_fr, axs_fr = _get_fig_axs(num_segments, 1, subplot_figsize=(5, 3))
     spike_vector = sorting_analyzer.sorting.to_spike_vector()
     if sorting_analyzer.has_recording():
@@ -1341,6 +1343,7 @@ def generate_firing_rate_qc(
 
         # Instead of loading all timestamps, we just offset by start time of the segment,
         # which is faster and uses less memory and good enough for the plot
+        t_start = 0.0
         if recording is not None:
             t_start = recording.get_start_time(segment_index=segment_index)
             spike_times = spike_times + t_start
@@ -1348,12 +1351,18 @@ def generate_firing_rate_qc(
         duration = sorting_analyzer.get_num_samples(segment_index=segment_index) / sorting_analyzer.sampling_frequency
         num_bins = int(np.ceil(duration / bin_duration_hist_s))
 
-        spike_times_hist, bin_edges = np.histogram(spike_times, bins=num_bins)
-        bin_centers = bin_edges[:-1] + bin_duration_hist_s / 2
-        axs_fr[segment_index, 0].plot(bin_centers, spike_times_hist)
-        axs_fr[segment_index, 0].set_title(f"Population firing rate")
+        # Equal-width bins spanning the whole segment, so that the bin width is known exactly
+        bin_edges = np.linspace(t_start, t_start + duration, num_bins + 1)
+        bin_width_s = duration / num_bins
+        spike_counts, _ = np.histogram(spike_times, bins=bin_edges)
+        # Normalize by bin width and number of units, so that the scale is comparable
+        # across recordings regardless of how many units were sorted
+        firing_rate_per_unit = spike_counts / (bin_width_s * max(num_units, 1))
+        bin_centers = bin_edges[:-1] + bin_width_s / 2
+        axs_fr[segment_index, 0].plot(bin_centers, firing_rate_per_unit)
+        axs_fr[segment_index, 0].set_title(f"Population firing rate ({num_units} units)")
         axs_fr[segment_index, 0].set_xlabel("Time (s)")
-        axs_fr[segment_index, 0].set_ylabel("Firing rate (Hz)")
+        axs_fr[segment_index, 0].set_ylabel("Mean firing rate per unit (Hz)")
         axs_fr[segment_index, 0].spines[["top", "right"]].set_visible(False)
         axs_fr[segment_index, 0].ticklabel_format(useOffset=False, style='plain', axis='x')
 
@@ -1372,9 +1381,10 @@ def generate_firing_rate_qc(
     }
     value = DropdownMetric(**value_with_options)
     firing_rate_metric_description = (
-        "This metric shows the population firing rate across the entire recording. Use this metric "
+        "This metric shows the population firing rate across the entire recording, normalized by the "
+        "number of sorted units (mean firing rate per unit). Use this metric "
         "to spot abnormal seizure-like activity or firing rate gaps, which could result from hardware "
-        "failures diring acquisition."
+        "failures during acquisition."
     )
     firing_rate_metric = QCMetric(
         name=f"Firing rate - {recording_name_abbrv}",
