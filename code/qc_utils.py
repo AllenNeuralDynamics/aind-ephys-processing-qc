@@ -1339,7 +1339,7 @@ def generate_firing_rate_qc(
     Generate population firing rate metric: spike count histogram across time per segment,
     normalized by bin duration and number of units (mean firing rate per unit, in Hz).
 
-    An additional figure ("firing_rate_distribution.png") is saved next to the metric figure. It
+    The figure has two columns. The left one shows the mean firing rate per unit. The right one
     shows the distribution of single-unit firing rates across units over time: the same mean
     firing rate per unit, plus the median and percentile bands across units, computed in bins of
     `bin_duration_distribution_s`. These bins are larger than `bin_duration_hist_s` because the
@@ -1362,8 +1362,7 @@ def generate_firing_rate_qc(
 
     num_segments = sorting_analyzer.get_num_segments()
     num_units = sorting_analyzer.get_num_units()
-    fig_fr, axs_fr = _get_fig_axs(num_segments, 1, subplot_figsize=(5, 3))
-    fig_fr_dist, axs_fr_dist = _get_fig_axs(num_segments, 1, subplot_figsize=(5, 3.5))
+    fig_fr, axs_fr = _get_fig_axs(num_segments, 2, subplot_figsize=(5, 3.5))
     band_colors = ["#c6dbef", "#6baed6", "#4292c6"]
     spike_vector = sorting_analyzer.sorting.to_spike_vector()
     if sorting_analyzer.has_recording():
@@ -1401,8 +1400,8 @@ def generate_firing_rate_qc(
         axs_fr[segment_index, 0].spines[["top", "right"]].set_visible(False)
         axs_fr[segment_index, 0].ticklabel_format(useOffset=False, style='plain', axis='x')
 
-        # Additional figure: distribution of single-unit firing rates across units
-        ax_fr_dist = axs_fr_dist[segment_index, 0]
+        # Second column: distribution of single-unit firing rates across units
+        ax_fr_dist = axs_fr[segment_index, 1]
         if num_units > 0:
             num_samples = sorting_analyzer.get_num_samples(segment_index=segment_index)
             num_bins_distribution = max(int(np.ceil(duration / bin_duration_distribution_s)), 1)
@@ -1463,9 +1462,6 @@ def generate_firing_rate_qc(
     firing_rate_path = recording_fig_folder / "firing_rate.png"
     fig_fr.savefig(firing_rate_path, dpi=300)
     plt.close(fig_fr)
-    fig_fr_dist.tight_layout()
-    fig_fr_dist.savefig(recording_fig_folder / "firing_rate_distribution.png", dpi=300)
-    plt.close(fig_fr_dist)
     if relative_to is not None:
         firing_rate_path = firing_rate_path.relative_to(relative_to)
 
@@ -1478,7 +1474,8 @@ def generate_firing_rate_qc(
     value = DropdownMetric(**value_with_options)
     firing_rate_metric_description = (
         "This metric shows the population firing rate across the entire recording, normalized by the "
-        "number of sorted units (mean firing rate per unit). Use this metric "
+        "number of sorted units (mean firing rate per unit), and the distribution of firing rates across "
+        "units (median and percentile bands; logarithmic axis above 0.1 Hz). Use this metric "
         "to spot abnormal seizure-like activity or firing rate gaps, which could result from hardware "
         "failures during acquisition."
     )
