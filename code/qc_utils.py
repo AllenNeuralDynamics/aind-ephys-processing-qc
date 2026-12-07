@@ -1304,16 +1304,49 @@ def generate_unit_yield_qc(
     return metrics
 
 
+def _get_unit_spike_counts(
+    spike_vector_segment: np.ndarray,
+    num_units: int,
+    num_samples: int,
+    num_bins: int,
+    chunk_size: int = 2_000_000,
+) -> np.ndarray:
+    """
+    Count the spikes of each unit in equal-width time bins spanning the whole segment.
+
+    Returns an array of shape (num_units, num_bins). The spike vector is processed in chunks so
+    that temporary arrays stay small compared to the spike vector itself.
+    """
+    unit_spike_counts = np.zeros(num_units * num_bins, dtype="int64")
+    for start in range(0, len(spike_vector_segment), chunk_size):
+        chunk = spike_vector_segment[start : start + chunk_size]
+        bin_index = np.minimum(chunk["sample_index"].astype("int64") * num_bins // num_samples, num_bins - 1)
+        bin_index += chunk["unit_index"].astype("int64") * num_bins
+        unit_spike_counts += np.bincount(bin_index, minlength=len(unit_spike_counts))
+    return unit_spike_counts.reshape(num_units, num_bins)
+
+
 def generate_firing_rate_qc(
     sorting_analyzer: si.SortingAnalyzer | None,
     recording_name: str,
     output_qc_path: Path,
     relative_to: Path | None = None,
     bin_duration_hist_s: float = 1,
+    bin_duration_distribution_s: float = 30,
+    percentile_bands: tuple[tuple[float, float], ...] = ((5, 95), (25, 75)),
 ) -> list[QCMetric]:
     """
     Generate population firing rate metric: spike count histogram across time per segment,
     normalized by bin duration and number of units (mean firing rate per unit, in Hz).
+
+    The figure has two columns. The left one shows the mean firing rate per unit. The right one
+    shows the distribution of single-unit firing rates across units over time: the same mean
+    firing rate per unit, plus the median and percentile bands across units, computed in bins of
+    `bin_duration_distribution_s`. These bins are larger than `bin_duration_hist_s` because the
+    firing rate of a single unit in one bin is a multiple of 1 / bin duration, which makes
+    percentiles across units too coarse in short bins. Its y axis is logarithmic above 0.1 Hz
+    and linear below, so that 0 Hz can be displayed. Memory scales with
+    number of units x (segment duration / bin_duration_distribution_s).
     """
     metrics = []
     recording_fig_folder = output_qc_path
@@ -1329,7 +1362,8 @@ def generate_firing_rate_qc(
 
     num_segments = sorting_analyzer.get_num_segments()
     num_units = sorting_analyzer.get_num_units()
-    fig_fr, axs_fr = _get_fig_axs(num_segments, 1, subplot_figsize=(5, 3))
+    fig_fr, axs_fr = _get_fig_axs(num_segments, 2, subplot_figsize=(5, 3.5))
+    band_colors = ["#c6dbef", "#6baed6", "#4292c6"]
     spike_vector = sorting_analyzer.sorting.to_spike_vector()
     if sorting_analyzer.has_recording():
         recording = sorting_analyzer.recording
@@ -1366,6 +1400,64 @@ def generate_firing_rate_qc(
         axs_fr[segment_index, 0].spines[["top", "right"]].set_visible(False)
         axs_fr[segment_index, 0].ticklabel_format(useOffset=False, style='plain', axis='x')
 
+        # Second column: distribution of single-unit firing rates across units
+        ax_fr_dist = axs_fr[segment_index, 1]
+        if num_units > 0:
+            num_samples = sorting_analyzer.get_num_samples(segment_index=segment_index)
+            num_bins_distribution = max(int(np.ceil(duration / bin_duration_distribution_s)), 1)
+            bin_width_distribution_s = duration / num_bins_distribution
+            unit_firing_rates = (
+                _get_unit_spike_counts(spike_vector_segment, num_units, num_samples, num_bins_distribution)
+                / bin_width_distribution_s
+            )
+            bin_edges_distribution = np.linspace(t_start, t_start + duration, num_bins_distribution + 1)
+            # values are repeated at the last edge to draw each bin as a step
+            for band_index, (low, high) in enumerate(percentile_bands):
+                rate_low, rate_high = np.percentile(unit_firing_rates, [low, high], axis=0)
+                ax_fr_dist.fill_between(
+                    bin_edges_distribution,
+                    np.append(rate_low, rate_low[-1]),
+                    np.append(rate_high, rate_high[-1]),
+                    step="post",
+                    color=band_colors[min(band_index, len(band_colors) - 1)],
+                    lw=0,
+                    label=f"{low:g}-{high:g}th percentile",
+                )
+            median_rate = np.median(unit_firing_rates, axis=0)
+            ax_fr_dist.step(
+                bin_edges_distribution,
+                np.append(median_rate, median_rate[-1]),
+                where="post",
+                color="#08519c",
+                lw=1.2,
+                label="Median",
+            )
+            legend_title = (
+                f"Mean: {bin_width_s:.3g} s bins. Percentiles across units: {bin_width_distribution_s:.3g} s bins"
+            )
+        else:
+            legend_title = f"Mean: {bin_width_s:.3g} s bins"
+        ax_fr_dist.plot(bin_centers, firing_rate_per_unit, color="k", lw=0.6, label="Mean")
+        ax_fr_dist.set_yscale("symlog", linthresh=0.1, linscale=0.3)
+        ax_fr_dist.set_ylim(0, None)
+        ax_fr_dist.yaxis.set_major_formatter(mpl.ticker.FuncFormatter(lambda rate, _: f"{rate:g}"))
+        ax_fr_dist.set_title(f"Unit firing rate distribution ({num_units} units)")
+        ax_fr_dist.set_xlabel("Time (s)")
+        ax_fr_dist.set_ylabel("Firing rate per unit (Hz)")
+        ax_fr_dist.spines[["top", "right"]].set_visible(False)
+        ax_fr_dist.ticklabel_format(useOffset=False, style='plain', axis='x')
+        ax_fr_dist.legend(
+            title=legend_title,
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.22),
+            ncol=4,
+            frameon=False,
+            fontsize=6,
+            title_fontsize=6,
+            handlelength=1.5,
+            columnspacing=1.2,
+        )
+
     fig_fr.tight_layout()
     firing_rate_path = recording_fig_folder / "firing_rate.png"
     fig_fr.savefig(firing_rate_path, dpi=300)
@@ -1382,7 +1474,8 @@ def generate_firing_rate_qc(
     value = DropdownMetric(**value_with_options)
     firing_rate_metric_description = (
         "This metric shows the population firing rate across the entire recording, normalized by the "
-        "number of sorted units (mean firing rate per unit). Use this metric "
+        "number of sorted units (mean firing rate per unit), and the distribution of firing rates across "
+        "units (median and percentile bands; logarithmic axis above 0.1 Hz). Use this metric "
         "to spot abnormal seizure-like activity or firing rate gaps, which could result from hardware "
         "failures during acquisition."
     )
